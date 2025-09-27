@@ -1,0 +1,101 @@
+services:
+  localstack:
+    image: localstack/localstack:latest
+    container_name: localstack
+    restart: unless-stopped
+
+    ports:
+      # Gateway principal do LocalStack
+      - "4566:4566"
+
+      # Edge Port (deprecated mas alguns SDKs ainda usam)
+      - "4571:4571"
+
+      # UI Web do LocalStack
+      - "8085:8080"
+
+    environment:
+      # Configurações principais
+      - SERVICES=sqs,sns,s3,dynamodb,lambda,kinesis,secretsmanager,ssm
+      - DEFAULT_REGION=us-east-1
+      - AWS_DEFAULT_REGION=us-east-1
+
+      # Credenciais fake (para compatibilidade)
+      - AWS_ACCESS_KEY_ID=localstack
+      - AWS_SECRET_ACCESS_KEY=localstack
+
+      # Configurações de debug e logs
+      - DEBUG=1
+      - LS_LOG_LEVEL=info
+      - DOCKER_HOST=unix:///var/run/docker.sock
+
+      # Persistência
+      - PERSISTENCE=1
+      - PERSIST_ALL=true
+
+      # Interface web
+      - LOCALSTACK_WEB_UI=1
+      - GATEWAY_LISTEN=0.0.0.0:4566
+
+      # Configurações de performance
+      - EAGER_SERVICE_LOADING=1
+      - SKIP_SSL_CERT_DOWNLOAD=1
+
+      # Lambda config (se for usar)
+      - LAMBDA_EXECUTOR=docker
+      - LAMBDA_REMOTE_DOCKER=false
+
+      # Timezone
+      - TZ=America/Sao_Paulo
+
+    volumes:
+      # Socket Docker (necessário para Lambda)
+      - /var/run/docker.sock:/var/run/docker.sock
+
+      # Persistência de dados
+      - ./localstack/data:/var/lib/localstack
+      - ./localstack/state:/opt/code/localstack/state
+
+      # Scripts de inicialização
+      - ./create-aws-services.sh:/etc/localstack/init/ready.d/create-aws-services.sh
+
+      # Cache
+      - ./localstack/cache:/var/lib/localstack/cache
+
+      # Tmp
+      - ./localstack/tmp:/tmp/localstack
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+    networks:
+      - localstack-network
+
+    labels:
+      - "dokploy.enabled=true"
+      - "dokploy.name=localstack"
+      - "dokploy.type=aws-emulator"
+
+  # AWS CLI para gerenciamento (opcional)
+  aws-cli:
+    image: amazon/aws-cli:latest
+    container_name: aws-cli
+    depends_on:
+      - localstack
+    environment:
+      - AWS_ACCESS_KEY_ID=localstack
+      - AWS_SECRET_ACCESS_KEY=localstack
+      - AWS_DEFAULT_REGION=us-east-1
+    entrypoint: /bin/sh -c "tail -f /dev/null"
+    volumes:
+      - ./localstack/scripts:/scripts
+    networks:
+      - localstack-network
+
+networks:
+  localstack-network:
+    driver: bridge
